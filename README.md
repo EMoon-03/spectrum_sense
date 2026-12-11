@@ -918,3 +918,11 @@ downloads timed out when we tried).
   PyTorch model on raw I/Q, each with the same train/validation/test capture ids
 - Rule-based link parsing, so an unusual link value falls back to a default
   with a note rather than failing
+
+## License and citation
+
+The code is under the [MIT License](LICENSE). The bundled satellite recording
+is not: it stays under CC BY 4.0, credited in
+[backend/examples/ATTRIBUTION.md](backend/examples/ATTRIBUTION.md).
+To cite SpectrumSense, use GitHub's **Cite this repository** button, which
+reads [CITATION.cff](CITATION.cff).

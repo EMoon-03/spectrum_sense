@@ -1,0 +1,38 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "SpectrumSense: an RF signal classifier that says when it is uncertain"
+abstract: >-
+  Simulates radio I/Q samples and classifies windows as noise, BPSK, or QPSK,
+  answering "uncertain" for signals unlike its training data. An extended
+  model covers seven signal types (noise, BPSK, QPSK, 8PSK, 16-QAM, AM, FM).
+  Includes a FastAPI service, a Next.js website, a whole-recording scanner,
+  and a tool for training on labeled real SigMF recordings.
+authors:
+  - family-names: Moon
+    given-names: Sungjune
+    alias: Edward Moon
+repository-code: "https://github.com/EMoon-03/spectrum_sense"
+license: MIT
+version: 2.1.0
+date-released: 2026-12-11
+keywords:
+  - signal classification
+  - software-defined radio
+  - SDR
+  - I/Q
+  - SigMF
+  - modulation recognition
+  - out-of-distribution detection
+  - machine learning
+  - FastAPI
+  - Next.js
+references:
+  - type: data
+    title: "Test of gr4-packet-modem through an Intelsat 37e C-band transponder"
+    authors:
+      - family-names: Estévez
+        given-names: Daniel
+    doi: 10.5281/zenodo.13371136
+    license: CC-BY-4.0
+    notes: "An excerpt is bundled as backend/examples/intelsat37e_qpsk_excerpt.sigmf."
