@@ -6,10 +6,18 @@ explainable features, trains a logistic-regression baseline, and serves it
 behind a typed API with a Next.js front end: simulate a window, analyze your
 own SDR recording, and read what the model measured about itself.
 
+Around the app sit three tools: a **seven-class extended model** (adding
+8PSK, 16-QAM, AM, and FM) with a measured comparison of classifiers, a
+**scanner** that turns a whole recording into a timeline of what was on the
+air and when, and a **real-data trainer** that adds a labeled recording to
+training and measures the change on a held-out stretch of it.
+
 It is a small, CPU-only learning exercise on synthetic data, not a validated
 RF receiver or an EW system.
 
-**3 classes · 1,024-sample windows · 414 tests · one real recording (CC BY 4.0)**
+**3 classes in the app · 7 in the extended model · 1,024-sample windows · 456 tests · one real recording (CC BY 4.0)**
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/EMoon-03/spectrum_sense)
 
 ---
 
@@ -20,6 +28,9 @@ RF receiver or an EW system.
 - [Why this answer](#why-this-answer)
 - [A feature bug, and what fixing it cost](#a-feature-bug-and-what-fixing-it-cost)
 - [What it looks like in practice](#what-it-looks-like-in-practice)
+- [Seven signal types](#seven-signal-types): the extended model and which classifier won
+- [Scan a whole recording](#scan-a-whole-recording)
+- [Train on a real recording](#train-on-a-real-recording)
 - [Architecture](#architecture)
 - [The API](#the-api)
 - [Testing](#testing)
@@ -258,6 +269,108 @@ change an answer. The fingerprint is in `/health`, every response, and the last
 column of every per-window CSV, so two CSVs from different months are
 comparable or visibly not.
 
+## Seven signal types
+
+`backend/modulations.py` trains a second model on **noise, BPSK, QPSK, 8PSK,
+16-QAM, AM, and FM**, with the same "uncertain" checks as the app's model.
+The 8PSK and 16-QAM that the app uses as probes are classes here, so three new
+probes it never trains on test the checks instead: an unmodulated tone, 2-FSK,
+and an OFDM-like multicarrier signal. AM and FM carry lowpass noise as their
+message, a stand-in for speech or music.
+
+Four features join the app's eight, each invariant to amplitude, carrier
+phase, and a frequency shift (a test checks that): the spectral line in the
+signal itself (AM's carrier), the line in the eighth power of each sample's
+phase (strong for every PSK, weak for 16-QAM), whether symbol steps are
+multiples of 45 degrees (8PSK), and how much the sample-to-sample phase step
+wanders (FM and noise).
+
+**Which classifier?** `python tools/compare_models.py` trains three on the same
+synthetic captures and scores the same held-out captures and probes, over five
+seeds ([results/model_comparison.md](backend/results/model_comparison.md)):
+
+| Classifier | Top-class accuracy | Answered "uncertain" | Accuracy when answered | OFDM flagged at 10 dB | 2-FSK flagged at 10 dB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Logistic regression** | 95.4% ± 0.6% | 10.0% | **98.9%** | 99.0% | 87.2% |
+| Boosted trees | 95.0% ± 0.8% | 3.4% | 95.8% | 99.0% | 87.2% |
+| Random forest | 94.5% ± 0.9% | 11.0% | 98.7% | 99.2% | 87.2% |
+
+The tree ensembles are not better. With features that already separate the
+classes, logistic regression matches them on top-class accuracy, and it is
+the most trustworthy when it answers: boosted trees decline less often but are
+wrong almost four times as often on the windows they name (4.2% against 1.1%). Logistic regression is the
+default, which also keeps every score's explanation exact.
+
+Where it struggles: QPSK and 8PSK are confused below about 2 dB (81.1% top-class
+accuracy there for one seed, 98% or more from 2 dB up), because the extra phase states drown
+in the noise first. And **a bare tone is always called AM**, never "uncertain":
+an unmodulated carrier is AM with nothing on it, so it sits inside the AM
+class. A test (`test_known_limit_a_bare_tone_is_called_am`) keeps that limit
+visible.
+
+## Scan a whole recording
+
+`python tools/scan_recording.py RECORDING` reads any format the app reads,
+answers every window with the extended model (or `--model demo`), measures
+each window's level above the recording's noise floor, and merges neighbouring
+windows with the same answer into a timeline. It writes `NAME.scan.md` (a
+summary and a table of segments) and `NAME.scan.csv` (one row per window).
+`--hop 512` overlaps windows; `--symbol-rate`, `--offset`, and `--bandwidth`
+prepare a real recording first, as the Analyze page does.
+
+On a synthetic test recording, signals 12 dB above the noise between them,
+every segment comes back with the right type and level:
+
+```
+34 windows, 74% occupied, 8 segments
+....BBBBBB...FFFFFMMMMM..88888AAAA
+noise 9, BPSK 6, FM 5, 16-QAM 5, 8PSK 5, AM 4
+```
+
+| From | To | Answer | Windows | Level above floor |
+| --- | --- | --- | ---: | ---: |
+| 0.000 s | 0.041 s | noise | 4 | +0.0 dB |
+| 0.041 s | 0.102 s | BPSK | 6 | +12.3 dB |
+| 0.102 s | 0.133 s | noise | 3 | +0.1 dB |
+| 0.133 s | 0.184 s | FM | 5 | +12.3 dB |
+
+The noise floor is the 10th percentile of window powers, so levels are
+relative, not calibrated; a recording that is busy the whole time has no quiet
+windows and its floor reads high, which the report says.
+
+**Prepare real recordings first.** On the bundled satellite excerpt as
+recorded (root-raised-cosine QPSK at 4 samples per symbol), the extended model
+names 7 of the 30 windows 8PSK, which is wrong: the unfamiliar pulse shape
+lands nearer 8PSK than QPSK. Resampled to the models' 8 samples per symbol
+(`--symbol-rate 125`), both models answer every window "uncertain", the honest
+answer for a signal they were not trained on. Teaching them that signal is the
+next section.
+
+## Train on a real recording
+
+`python tools/train_real.py RECORDING --label packet=QPSK --symbol-rate 125`
+(`backend/real_training.py`) adds a real recording's windows to the synthetic
+training set and measures what that changes:
+
+1. **Labels** come from the file's SigMF annotations, or with `--detect` from
+   loud stretches found by power. A window wholly inside a span takes its class
+   (`--label` maps annotation labels to classes), a window clear of every span
+   is noise, and one that straddles an edge is left out. `--skip-start` leaves
+   out a preamble, such as the Intelsat packets' 256-sample BPSK syncword.
+2. **The split is in time.** The recording is cut into eight contiguous blocks
+   and every fourth is held out; a training window touching a test window is
+   dropped too, since neighbouring windows look alike.
+3. **The measurement is before and after**: the synthetic-only model and the
+   synthetic-plus-real model answer the same held-out real windows and the
+   same held-out synthetic captures, so a gain on real data cannot hide a loss
+   on the benchmark.
+
+On the bundled excerpt the tool runs end to end, but it leaves only 7 test
+windows, too few to quote. The numbers will come from the whole 20-minute
+Intelsat recording (`tools/fetch_real_iq.py`), whose roughly 1,100 prepared
+windows give a held-out set worth reporting. Until then this section
+describes the method, not a result.
+
 ## Architecture
 
 **Backend** Python 3.10+, FastAPI, NumPy, SciPy, scikit-learn
@@ -362,7 +475,7 @@ for a forgotten run. The full document is at `/docs`.
 
 ## Testing
 
-**414 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
+**456 tests**, all offline, run on Python 3.10 and 3.12 by GitHub Actions
 alongside the frontend's lint and type-checked build and the check that the
 committed API types match the backend.
 
@@ -383,6 +496,14 @@ committed API types match the backend.
   fails when decision code escapes the fingerprint.
 - `test_app.py` and `test_startup_and_reruns.py` run the Streamlit lab
   headless with `AppTest`, including its shareable links and its caching.
+- `test_modulations.py` checks every new signal type and probe, that the
+  extended features ignore amplitude, phase, and frequency shifts, the
+  accuracy floors, and the documented tone limit. `test_scan.py` scans a
+  synthetic recording with known segments and checks the timeline, levels,
+  overlap, unreadable windows, and the tool on the bundled recording.
+  `test_real_training.py` checks labeling (including resampled recordings and
+  preambles), the split in time, and that real windows help without hurting
+  the synthetic benchmark.
 - The readers, CSV round trips, preparation, spectrogram, summaries, link
   parsing, the real-data fetch tool (with every network request faked), and
   the bundled recording's byte-for-byte rebuild are each covered.
@@ -457,10 +578,14 @@ an example run.
 
 ### Deploying
 
-`render.yaml` deploys the API on Render's free plan with `/health` as the
-health check; set `ALLOWED_ORIGINS` to the frontend's exact origin. Deploy
-`frontend/` on Vercel with `NEXT_PUBLIC_API_URL` set to the API's address.
-The model trains in under a second at startup.
+The **Deploy to Render** button at the top (or `render.yaml` as a Render
+Blueprint) creates both halves on the free plan: `spectrum-sense-api` and
+`spectrum-sense-web`. Each learns the other's public address from the
+blueprint, so nothing has to be typed in: the API allows the website's origin,
+and the website calls the API. Prefer Vercel for the website? Deploy
+`frontend/` there with `NEXT_PUBLIC_API_URL` set to the API's address, and set
+the API's `ALLOWED_ORIGINS` to the Vercel origin. The model trains in under a
+second at startup.
 
 The free plan puts the API to sleep when it is idle, and waking it can take
 most of a minute. The pages wait for it instead of failing: a server-rendered
@@ -783,8 +908,9 @@ downloads timed out when we tried).
   forbids without consent
 - No frontend tests beyond lint and the type-checked build; the Streamlit lab
   keeps its `AppTest` coverage for that reason
-- The model is the synthetic baseline: three classes, rectangular pulses, no
-  fading. Pulse-shaped training comes first, since the fourth-power line
+- The app's model is the synthetic baseline: three classes, rectangular
+  pulses, no fading. The extended model (seven classes) is in the tools, not
+  yet in the API or the pages. Pulse-shaped training comes first, since the fourth-power line
   shows that real root-raised-cosine QPSK is unlike the training data; an
   earlier trial named pulse-shaped BPSK and QPSK but stopped catching 16-QAM
   until features taken at the symbol instants, after a matched filter, were
