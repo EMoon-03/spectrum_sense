@@ -14,8 +14,15 @@
  */
 import type { components } from "./api.generated";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+/** A bare hostname (Render's blueprint passes one) means https://hostname. */
+function withScheme(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+  return trimmed.includes("://") ? trimmed : `https://${trimmed}`;
+}
+
+export const API_BASE = withScheme(
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000",
+);
 
 /** Whether the API runs on this machine. Then an unreachable API means the
  *  backend isn't started; a deployed one is more likely asleep. */

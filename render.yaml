@@ -1,3 +1,8 @@
+# One-click deploy of both halves on Render's free plan: open
+# https://render.com/deploy?repo=https://github.com/EMoon-03/spectrum_sense
+# Each service learns the other's public address from this file, so nothing
+# has to be typed in. Free services sleep when idle; the first visit can take
+# about a minute while the API wakes, and the pages say so while they wait.
 services:
   - type: web
     name: spectrum-sense-api
@@ -17,12 +22,32 @@ services:
       - key: PYTHON_VERSION
         value: 3.12.7
 
-      # REQUIRED. The API rejects cross-origin requests from anywhere not
-      # listed here. Comma-separated, no trailing slash, scheme included:
-      #   https://spectrum-sense.vercel.app
+      # The API rejects cross-origin requests from anywhere not listed here.
+      # This takes the website's public hostname; app/config.py adds https://.
+      # To use another frontend (say, Vercel), replace it with that origin.
       - key: ALLOWED_ORIGINS
-        sync: false
+        fromService:
+          type: web
+          name: spectrum-sense-web
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
 
       # Optional; see backend/.env.example.
       - key: RUN_CACHE_SIZE
         value: "16"   # the free plan has 512 MB; a run holds up to 100,000 complex samples
+
+  - type: web
+    name: spectrum-sense-web
+    runtime: node
+    rootDir: frontend
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start   # next start listens on $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: "20.19.0"
+      # Read at build time. The API's public hostname; src/lib/api.ts adds https://.
+      - key: NEXT_PUBLIC_API_URL
+        fromService:
+          type: web
+          name: spectrum-sense-api
+          envVarKey: RENDER_EXTERNAL_HOSTNAME

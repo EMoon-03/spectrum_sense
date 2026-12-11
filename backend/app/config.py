@@ -27,11 +27,18 @@ def _int(name: str, default: int) -> int:
 
 # Browsers reject a wildcard origin combined with credentials, and the API
 # is public and read-only, so the list is explicit and credentials are off.
-ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000").split(",")
-    if origin.strip()
-]
+def origins(value: str) -> list[str]:
+    """Comma-separated origins; a bare hostname (as Render's blueprint passes
+    the frontend's) means https://hostname. Trailing slashes are dropped."""
+    found = []
+    for origin in value.split(","):
+        origin = origin.strip().rstrip("/")
+        if origin:
+            found.append(origin if "://" in origin else f"https://{origin}")
+    return found
+
+
+ALLOWED_ORIGINS = origins(os.getenv("ALLOWED_ORIGINS", "http://localhost:3000"))
 
 # Training settings of the demo model. Changing any of them changes every
 # answer, which is why they are part of the model fingerprint.
