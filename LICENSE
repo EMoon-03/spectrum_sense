@@ -19,9 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-The bundled recording backend/examples/intelsat37e_qpsk_excerpt.sigmf is not
-covered by this license. It is an excerpt of "Test of gr4-packet-modem through
-an Intelsat 37e C-band transponder" by Daniel Estévez
-(doi:10.5281/zenodo.13371136), used under CC BY 4.0; see
-backend/examples/ATTRIBUTION.md.
